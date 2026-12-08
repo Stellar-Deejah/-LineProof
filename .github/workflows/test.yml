@@ -122,7 +122,7 @@ jobs:
       - name: Typecheck frontend
         run: pnpm --filter @lineproof/frontend typecheck
       - name: Run frontend tests
-        run: pnpm --filter @lineproof/frontend test
+        run: pnpm --filter @lineproof/frontend test:coverage
 
   test-examples:
     name: Examples Typecheck
