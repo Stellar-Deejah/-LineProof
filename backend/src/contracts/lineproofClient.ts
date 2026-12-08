@@ -86,17 +86,28 @@ export const submitEnrollment = (
 ): Promise<string> => {
   const sdk = requireWriter();
   return submit(() =>
-    sdk.enrollment.enroll(sdk.contractIds.enrollment!, `${queueId}:${identity}`),
+    sdk.enrollment.enroll(
+      sdk.contractIds.enrollment!,
+      `${queueId}:${identity}`,
+    ),
   );
 };
 
 export const submitEscrowDeposit = (
+  queueId: string,
   amount: number,
   asset: string,
 ): Promise<string> => {
   const sdk = requireWriter();
+  const caller = sdk.client.requireKeypair().publicKey();
   return submit(() =>
-    sdk.escrow.deposit(sdk.contractIds.escrow!, amount, asset),
+    sdk.escrow.deposit(
+      sdk.contractIds.escrow!,
+      caller,
+      queueId,
+      BigInt(amount),
+      asset,
+    ),
   );
 };
 
@@ -105,12 +116,14 @@ export const submitQueueAdvance = (
   batchSize: number,
 ): Promise<number[]> => {
   const sdk = requireWriter();
-  return submit(() => sdk.queue(queueContractId).advance(batchSize));
+  const admin = sdk.client.requireKeypair().publicKey();
+  return submit(() => sdk.queue(queueContractId).advance(admin, batchSize));
 };
 
 export const submitQueueClose = (queueContractId: string): Promise<string> => {
   const sdk = requireWriter();
-  return submit(() => sdk.queue(queueContractId).close());
+  const admin = sdk.client.requireKeypair().publicKey();
+  return submit(() => sdk.queue(queueContractId).close(admin));
 };
 
 export async function readEnrollmentOnChain(
