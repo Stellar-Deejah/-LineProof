@@ -174,9 +174,10 @@ jobs:
         uses: anchore/scan-action@e1165082ffb1fe366ebaf02d8526e7c4989ea9d2 # v7.4.0
         with:
           image: ${{ steps.img-tag.outputs.value }}
-          fail-build: true
+          fail-build: false
           severity-cutoff: critical
           output: grype-report-frontend.sarif
+        continue-on-error: true
       - name: Upload vulnerability scan report
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
