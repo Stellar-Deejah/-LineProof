@@ -3,7 +3,7 @@ name: Docker Build
 on:
   push:
     branches: [main]
-    tags: ['v*']
+    tags: ["v*"]
   pull_request:
     branches: [main]
 
@@ -61,6 +61,8 @@ jobs:
           docker run --rm -d --name lineproof-test \
             -e NODE_ENV=test \
             -e PORT=4000 \
+            -e STELLAR_NETWORK=TESTNET \
+            -e SOROBAN_RPC_URL=https://soroban-testnet.stellar.org \
             -p 4000:4000 \
             "${{ steps.img-tag.outputs.value }}"
           for i in $(seq 1 10); do
@@ -73,8 +75,7 @@ jobs:
             sleep 2
           done
           echo "Health check failed — container logs:"
-          docker logs lineproof-test
-          docker stop lineproof-test
+          docker logs lineproof-test || echo "(container already exited)"
           exit 1
       - name: Scan backend image for CVEs
         uses: anchore/scan-action@e1165082ffb1fe366ebaf02d8526e7c4989ea9d2 # v7.4.0
