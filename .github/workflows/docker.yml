@@ -58,13 +58,29 @@ jobs:
           cache-to: type=gha,mode=max
       - name: Smoke test backend container
         run: |
-          docker run --rm -d --name lineproof-test \
+          # Start container
+          CONTAINER_ID=$(docker run --rm -d --name lineproof-test \
             -e NODE_ENV=test \
             -e PORT=4000 \
             -e STELLAR_NETWORK=TESTNET \
             -e SOROBAN_RPC_URL=https://soroban-testnet.stellar.org \
             -p 4000:4000 \
-            "${{ steps.img-tag.outputs.value }}"
+            "${{ steps.img-tag.outputs.value }}")
+
+          echo "Container ID: $CONTAINER_ID"
+
+          # Wait for container to fully start (give it a moment)
+          sleep 3
+
+          # Check if container is still running
+          if ! docker ps | grep -q lineproof-test; then
+            echo "ERROR: Container exited immediately!"
+            echo "Container logs:"
+            docker logs lineproof-test 2>&1 || echo "(no logs available)"
+            exit 1
+          fi
+
+          # Try health checks
           for i in $(seq 1 10); do
             if curl -sf http://localhost:4000/health > /dev/null 2>&1; then
               echo "Health check passed"
@@ -74,8 +90,9 @@ jobs:
             echo "Waiting for container... attempt $i"
             sleep 2
           done
+
           echo "Health check failed — container logs:"
-          docker logs lineproof-test || echo "(container already exited)"
+          docker logs lineproof-test 2>&1 || echo "(container already exited)"
           exit 1
       - name: Scan backend image for CVEs
         uses: anchore/scan-action@e1165082ffb1fe366ebaf02d8526e7c4989ea9d2 # v7.4.0

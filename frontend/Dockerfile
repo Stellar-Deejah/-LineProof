@@ -22,7 +22,7 @@ COPY frontend/ ./frontend/
 RUN pnpm --filter @lineproof/sdk build
 RUN pnpm --filter @lineproof/frontend build
 
-FROM nginx:stable-alpine AS runtime
+FROM nginx:1.31.10-alpine AS runtime
 COPY --from=build /repo/frontend/dist /usr/share/nginx/html
 COPY frontend/nginx.conf /etc/nginx/conf.d/default.conf
 EXPOSE 80
