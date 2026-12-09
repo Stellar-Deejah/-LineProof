@@ -14,7 +14,6 @@ import StatCard from "../components/StatCard";
 
 export default function QueuePage() {
   const { id = "" } = useParams();
-  const { queue, loading, error } = useQueue(id);
   const { queue, loading, error, isLive } = useQueue(id);
   const {
     enroll,
