@@ -28,14 +28,15 @@ FROM node:20-alpine@sha256:fb4cd12c85ee03686f6af5362a0b0d56d50c58a04632e6c0fb836
 RUN addgroup -S lineproof && adduser -S lineproof -G lineproof
 WORKDIR /app
 
-COPY --from=build-backend --chown=lineproof:lineproof /repo/backend/dist ./dist
-COPY --from=build-backend --chown=lineproof:lineproof /repo/backend/package.json ./
+COPY --from=build-backend --chown=lineproof:lineproof /repo/backend/dist ./backend/dist
+COPY --from=build-backend --chown=lineproof:lineproof /repo/backend/package.json ./backend/package.json
 COPY --from=deps --chown=lineproof:lineproof /repo/node_modules ./node_modules
 COPY --from=deps --chown=lineproof:lineproof /repo/backend/node_modules ./backend/node_modules
-# Flatten sdk build output so backend can resolve @lineproof/sdk
-COPY --from=build-sdk --chown=lineproof:lineproof /repo/sdk/dist /app/node_modules/@lineproof/sdk/dist
-COPY --from=build-sdk --chown=lineproof:lineproof /repo/sdk/package.json /app/node_modules/@lineproof/sdk/
+COPY --from=deps --chown=lineproof:lineproof /repo/sdk/node_modules ./sdk/node_modules
+COPY --from=build-sdk --chown=lineproof:lineproof /repo/sdk/dist ./sdk/dist
+COPY --from=build-sdk --chown=lineproof:lineproof /repo/sdk/package.json ./sdk/package.json
 
+WORKDIR /app/backend
 ENV NODE_ENV=production
 EXPOSE 4000
 

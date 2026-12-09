@@ -30,7 +30,9 @@ function execCommandCopy(value: string): boolean {
 
 export default function CopyButton({ text, label = "Copy" }: Props) {
   const [state, setState] = useState<CopyState>("idle");
-  const resetTimer = useRef<ReturnType<typeof setTimeout>>();
+  const resetTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
+    undefined,
+  );
 
   useEffect(() => {
     return () => {

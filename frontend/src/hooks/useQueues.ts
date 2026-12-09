@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState } from "react";
 
 export type QueueSummary = {
   id: string;
@@ -8,8 +8,13 @@ export type QueueSummary = {
   maxPositions: number;
   enrolled: number;
   advanced: number;
-  status: 'Draft' | 'EnrollmentOpen' | 'EnrollmentClosed' | 'AdvancementActive' | 'Closed';
-  advancementRule: 'FIFO' | 'Priority' | 'VerifiableRandomness';
+  status:
+    | "Draft"
+    | "EnrollmentOpen"
+    | "EnrollmentClosed"
+    | "AdvancementActive"
+    | "Closed";
+  advancementRule: "FIFO" | "Priority" | "VerifiableRandomness";
   escrowAsset: string;
   escrowAmount: number;
   createdAt: string;
@@ -46,7 +51,8 @@ function fetchWithDeduplication(url: string): Promise<unknown> {
   return promise;
 }
 
-const API_BASE = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:4000/api';
+const API_BASE =
+  import.meta.env.VITE_API_BASE_URL ?? "http://localhost:4000/api";
 
 export function useQueues(options?: { status?: string; limit?: number }) {
   const status = options?.status;
@@ -60,7 +66,7 @@ export function useQueues(options?: { status?: string; limit?: number }) {
   const [loadingNextPage, setLoadingNextPage] = useState(false);
 
   useEffect(() => {
-    const cacheKey = `${status || ''}_${limit}`;
+    const cacheKey = `${status || ""}_${limit}`;
     const cached = cache.get(cacheKey);
     const now = Date.now();
 
@@ -76,19 +82,28 @@ export function useQueues(options?: { status?: string; limit?: number }) {
     let cancelled = false;
     setLoading(true);
 
-    const url = `${API_BASE}/queues?limit=${limit}${status ? `&status=${status}` : ''}`;
+    const url = `${API_BASE}/queues?limit=${limit}${status ? `&status=${status}` : ""}`;
     fetchWithDeduplication(url)
       .then((json) => {
-        const data = (json && typeof json === 'object' && 'items' in json)
-          ? (json as { items: QueueSummary[]; nextCursor: string | null; total: number })
-          : { items: json as QueueSummary[], nextCursor: null, total: (json as QueueSummary[]).length };
+        const data =
+          json && typeof json === "object" && "items" in json
+            ? (json as {
+                items: QueueSummary[];
+                nextCursor: string | null;
+                total: number;
+              })
+            : {
+                items: json as QueueSummary[],
+                nextCursor: null,
+                total: (json as QueueSummary[]).length,
+              };
 
         if (!cancelled) {
           setQueues(data.items);
           setNextCursor(data.nextCursor);
           setTotal(data.total);
           setError(null);
-          
+
           cache.set(cacheKey, {
             items: data.items,
             nextCursor: data.nextCursor,
@@ -112,16 +127,25 @@ export function useQueues(options?: { status?: string; limit?: number }) {
   const fetchNextPage = async () => {
     if (loading || loadingNextPage || !nextCursor) return;
     setLoadingNextPage(true);
-    const url = `${API_BASE}/queues?limit=${limit}${status ? `&status=${status}` : ''}&cursor=${nextCursor}`;
+    const url = `${API_BASE}/queues?limit=${limit}${status ? `&status=${status}` : ""}&cursor=${nextCursor}`;
     try {
       const json = await fetchWithDeduplication(url);
-      const data = (json && typeof json === 'object' && 'items' in json)
-        ? (json as { items: QueueSummary[]; nextCursor: string | null; total: number })
-        : { items: json as QueueSummary[], nextCursor: null, total: (json as QueueSummary[]).length };
-      
+      const data =
+        json && typeof json === "object" && "items" in json
+          ? (json as {
+              items: QueueSummary[];
+              nextCursor: string | null;
+              total: number;
+            })
+          : {
+              items: json as QueueSummary[],
+              nextCursor: null,
+              total: (json as QueueSummary[]).length,
+            };
+
       setQueues((prev) => {
         const updated = [...prev, ...data.items];
-        const cacheKey = `${status || ''}_${limit}`;
+        const cacheKey = `${status || ""}_${limit}`;
         cache.set(cacheKey, {
           items: updated,
           nextCursor: data.nextCursor,
@@ -133,7 +157,7 @@ export function useQueues(options?: { status?: string; limit?: number }) {
       setNextCursor(data.nextCursor);
       setTotal(data.total);
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Unknown error');
+      setError(err instanceof Error ? err.message : "Unknown error");
     } finally {
       setLoadingNextPage(false);
     }
@@ -154,6 +178,7 @@ export function useQueue(id: string) {
   const [queue, setQueue] = useState<QueueSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [isLive, setIsLive] = useState(false);
 
   useEffect(() => {
     if (!id) return;
@@ -176,8 +201,55 @@ export function useQueue(id: string) {
       .finally(() => {
         if (!cancelled) setLoading(false);
       });
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+    };
   }, [id]);
 
-  return { queue, loading, error };
+  useEffect(() => {
+    if (!id || typeof EventSource === "undefined") return;
+    let closed = false;
+    const source = new EventSource(
+      `${API_BASE}/queues/${encodeURIComponent(id)}/events`,
+    );
+
+    const handleEvent = (event: MessageEvent) => {
+      if (closed) return;
+      try {
+        const updated = JSON.parse(event.data) as QueueSummary;
+        setQueue(updated);
+        setError(null);
+      } catch {
+        // Ignore malformed SSE payloads
+      }
+    };
+
+    const eventTypes = [
+      "queue.snapshot",
+      "queue.status_changed",
+      "queue.advanced",
+      "queue.enrollment_changed",
+    ];
+
+    source.onopen = () => {
+      if (!closed) setIsLive(true);
+    };
+    source.onerror = () => {
+      if (!closed) setIsLive(false);
+    };
+    for (const type of eventTypes) {
+      source.addEventListener(type, handleEvent as EventListener);
+    }
+
+    return () => {
+      closed = true;
+      setIsLive(false);
+      for (const type of eventTypes) {
+        source.removeEventListener(type, handleEvent as EventListener);
+      }
+      source.close();
+    };
+  }, [id]);
+
+  return { queue, loading, error, isLive };
 }
