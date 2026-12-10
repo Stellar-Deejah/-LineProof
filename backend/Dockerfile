@@ -18,7 +18,7 @@ COPY pnpm-workspace.yaml pnpm-lock.yaml package.json ./
 COPY sdk/package.json ./sdk/
 COPY backend/package.json ./backend/
 COPY frontend/package.json ./frontend/
-RUN pnpm install --prod --frozen-lockfile --filter @lineproof/backend...
+RUN pnpm install --prod --frozen-lockfile --ignore-scripts --filter @lineproof/backend...
 
 # Build SDK first (backend depends on it)
 FROM deps AS build-sdk
