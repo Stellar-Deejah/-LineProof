@@ -275,3 +275,134 @@ fn test_expire_double_panics_with_specific_message() {
     client.expire(&user, &queue_id);
     client.expire(&user, &queue_id);
 }
+
+// issue #49: two-step per-queue admin rotation (propose + accept).
+
+#[test]
+fn test_admin_transfer_propose_and_accept() {
+    let (env, admin, contract_id) = setup();
+    let client = EscrowImplClient::new(&env, &contract_id);
+    client.set_config(&admin, &make_config(&env, &admin));
+    let queue_id = Symbol::new(&env, "sneaker_drop");
+    let new_admin = Address::generate(&env);
+
+    client.propose_admin(&admin, &queue_id, &new_admin);
+    assert_eq!(client.get_pending_admin(&queue_id), Some(new_admin.clone()));
+    assert_eq!(client.get_config(&queue_id).admin, admin);
+
+    client.accept_admin(&queue_id, &new_admin);
+    assert_eq!(client.get_config(&queue_id).admin, new_admin);
+    assert_eq!(client.get_pending_admin(&queue_id), None);
+
+    // New admin can release funds held for this queue.
+    let user = Address::generate(&env);
+    let asset = Address::generate(&env);
+    client.deposit(&user, &queue_id, &500i128, &asset);
+    client.release(&new_admin, &user, &queue_id);
+    let record = client.get_record(&user, &queue_id).unwrap();
+    assert!(matches!(record.status, EscrowStatus::Released));
+}
+
+#[test]
+#[should_panic(expected = "unauthorized")]
+fn test_old_admin_cannot_act_after_rotation() {
+    let (env, admin, contract_id) = setup();
+    let client = EscrowImplClient::new(&env, &contract_id);
+    client.set_config(&admin, &make_config(&env, &admin));
+    let queue_id = Symbol::new(&env, "sneaker_drop");
+    let new_admin = Address::generate(&env);
+    client.propose_admin(&admin, &queue_id, &new_admin);
+    client.accept_admin(&queue_id, &new_admin);
+    let user = Address::generate(&env);
+    let asset = Address::generate(&env);
+    client.deposit(&user, &queue_id, &500i128, &asset);
+    client.release(&admin, &user, &queue_id);
+}
+
+#[test]
+#[should_panic(expected = "not_pending_admin")]
+fn test_accept_admin_wrong_caller_panics() {
+    let (env, admin, contract_id) = setup();
+    let client = EscrowImplClient::new(&env, &contract_id);
+    client.set_config(&admin, &make_config(&env, &admin));
+    let queue_id = Symbol::new(&env, "sneaker_drop");
+    let proposed = Address::generate(&env);
+    let wrong = Address::generate(&env);
+    client.propose_admin(&admin, &queue_id, &proposed);
+    client.accept_admin(&queue_id, &wrong);
+}
+
+#[test]
+#[should_panic(expected = "not_pending_admin")]
+fn test_accept_admin_without_proposal_panics() {
+    let (env, admin, contract_id) = setup();
+    let client = EscrowImplClient::new(&env, &contract_id);
+    client.set_config(&admin, &make_config(&env, &admin));
+    let queue_id = Symbol::new(&env, "sneaker_drop");
+    let not_pending = Address::generate(&env);
+    client.accept_admin(&queue_id, &not_pending);
+}
+
+#[test]
+#[should_panic(expected = "unauthorized")]
+fn test_propose_admin_non_admin_panics() {
+    let (env, admin, contract_id) = setup();
+    let client = EscrowImplClient::new(&env, &contract_id);
+    client.set_config(&admin, &make_config(&env, &admin));
+    let queue_id = Symbol::new(&env, "sneaker_drop");
+    let not_admin = Address::generate(&env);
+    let proposed = Address::generate(&env);
+    client.propose_admin(&not_admin, &queue_id, &proposed);
+}
+
+#[test]
+fn test_double_propose_overwrites_pending() {
+    let (env, admin, contract_id) = setup();
+    let client = EscrowImplClient::new(&env, &contract_id);
+    client.set_config(&admin, &make_config(&env, &admin));
+    let queue_id = Symbol::new(&env, "sneaker_drop");
+    let first = Address::generate(&env);
+    let second = Address::generate(&env);
+
+    client.propose_admin(&admin, &queue_id, &first);
+    client.propose_admin(&admin, &queue_id, &second);
+    assert_eq!(client.get_pending_admin(&queue_id), Some(second.clone()));
+
+    client.accept_admin(&queue_id, &second);
+    assert_eq!(client.get_config(&queue_id).admin, second);
+}
+
+#[test]
+fn test_admin_rotation_is_per_queue() {
+    let (env, admin, contract_id) = setup();
+    let client = EscrowImplClient::new(&env, &contract_id);
+    let queue_a = Symbol::new(&env, "queue_a");
+    let queue_b = Symbol::new(&env, "queue_b");
+    let mut config_a = make_config(&env, &admin);
+    config_a.queue_id = queue_a.clone();
+    let mut config_b = make_config(&env, &admin);
+    config_b.queue_id = queue_b.clone();
+    client.set_config(&admin, &config_a);
+    client.set_config(&admin, &config_b);
+
+    let new_admin = Address::generate(&env);
+    client.propose_admin(&admin, &queue_a, &new_admin);
+    client.accept_admin(&queue_a, &new_admin);
+
+    assert_eq!(client.get_config(&queue_a).admin, new_admin);
+    assert_eq!(client.get_config(&queue_b).admin, admin);
+    assert_eq!(client.get_pending_admin(&queue_b), None);
+}
+
+#[test]
+fn test_rotate_admin_to_multisig_account() {
+    let (env, admin, contract_id) = setup();
+    let client = EscrowImplClient::new(&env, &contract_id);
+    client.set_config(&admin, &make_config(&env, &admin));
+    let queue_id = Symbol::new(&env, "sneaker_drop");
+    let multisig = Address::generate(&env);
+
+    client.propose_admin(&admin, &queue_id, &multisig);
+    client.accept_admin(&queue_id, &multisig);
+    assert_eq!(client.get_config(&queue_id).admin, multisig);
+}

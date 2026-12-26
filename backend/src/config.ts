@@ -21,8 +21,9 @@ export interface BackendConfig {
   sorobanRpcUrl: string;
   stellarNetwork: string;
   networkPassphrase?: string | undefined;
-  operatorSecretKey?: string | undefined;
-  contractIds: ContractIds;
+  	operatorSecretKey?: string | undefined;
+	operatorApiKey?: string | undefined;
+	contractIds: ContractIds;
   /** True when at least one contract ID is configured (enables the on-chain read path). */
   contractsConfigured: boolean;
 }
@@ -85,8 +86,9 @@ export function loadConfig(
       (contractsConfigured ? "" : "https://soroban-testnet.stellar.org"),
     stellarNetwork: env.STELLAR_NETWORK?.trim() || "TESTNET",
     networkPassphrase: env.NETWORK_PASSPHRASE?.trim() || undefined,
-    operatorSecretKey: env.OPERATOR_SECRET_KEY?.trim() || undefined,
-    contractIds,
+    		operatorSecretKey: env.OPERATOR_SECRET_KEY?.trim() || undefined,
+		operatorApiKey: env.OPERATOR_API_KEY?.trim() || undefined,
+		contractIds,
     contractsConfigured,
   };
 }

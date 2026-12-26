@@ -47,6 +47,9 @@ pub trait Escrow {
     fn get_config(env: Env, queue_id: Symbol) -> EscrowConfig;
     fn set_config(env: Env, admin: Address, config: EscrowConfig);
     fn get_total_held(env: Env, queue_id: Symbol) -> i128;
+    fn propose_admin(env: Env, current_admin: Address, queue_id: Symbol, proposed_admin: Address);
+    fn accept_admin(env: Env, queue_id: Symbol, proposed_admin: Address);
+    fn get_pending_admin(env: Env, queue_id: Symbol) -> Option<Address>;
 }
 
 #[contract]
@@ -100,7 +103,7 @@ impl Escrow for EscrowImpl {
     }
 
     fn release(env: Env, admin: Address, identity: Address, queue_id: Symbol) {
-        admin.require_auth();
+        Self::require_queue_admin(&env, &admin, &queue_id);
         let mut record = Self::load_record(&env, &identity, &queue_id);
         if !matches!(record.status, EscrowStatus::Active) {
             panic!("escrow not active");
@@ -117,7 +120,7 @@ impl Escrow for EscrowImpl {
     }
 
     fn refund(env: Env, admin: Address, identity: Address, queue_id: Symbol) {
-        admin.require_auth();
+        Self::require_queue_admin(&env, &admin, &queue_id);
         let mut record = Self::load_record(&env, &identity, &queue_id);
         if !matches!(record.status, EscrowStatus::Active) {
             panic!("escrow not active");
@@ -174,17 +177,70 @@ impl Escrow for EscrowImpl {
 
     fn set_config(env: Env, admin: Address, config: EscrowConfig) {
         admin.require_auth();
+        let key = Self::config_key(&env, &config.queue_id);
+        if let Some(existing) = env.storage().persistent().get::<_, EscrowConfig>(&key) {
+            if existing.admin != admin {
+                panic!("unauthorized");
+            }
+        }
         if config.min_deposit > config.max_deposit {
             panic!("min_deposit_exceeds_max");
         }
         if config.hold_period_days == 0 {
             panic!("hold_period_must_be_positive");
         }
-        let key = Self::config_key(&env, &config.queue_id);
         env.storage().persistent().set(&key, &config);
         env.storage()
             .persistent()
             .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
+    }
+
+    fn propose_admin(env: Env, current_admin: Address, queue_id: Symbol, proposed_admin: Address) {
+        Self::require_queue_admin(&env, &current_admin, &queue_id);
+        let key = Self::pending_admin_key(&env, &queue_id);
+        env.storage().persistent().set(&key, &proposed_admin);
+        env.storage()
+            .persistent()
+            .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
+    }
+
+    fn accept_admin(env: Env, queue_id: Symbol, proposed_admin: Address) {
+        proposed_admin.require_auth();
+        let pending_key = Self::pending_admin_key(&env, &queue_id);
+        let pending: Address = env
+            .storage()
+            .persistent()
+            .get(&pending_key)
+            .unwrap_or_else(|| panic!("not_pending_admin"));
+        if pending != proposed_admin {
+            panic!("not_pending_admin");
+        }
+        let config_key = Self::config_key(&env, &queue_id);
+        let mut config: EscrowConfig = env
+            .storage()
+            .persistent()
+            .get(&config_key)
+            .unwrap_or_else(|| panic!("escrow_not_configured"));
+        let previous_admin = config.admin;
+        config.admin = proposed_admin.clone();
+        env.storage().persistent().set(&config_key, &config);
+        env.storage()
+            .persistent()
+            .extend_ttl(&config_key, TTL_THRESHOLD, TTL_EXTEND_TO);
+        env.storage().persistent().remove(&pending_key);
+        env.events().publish(
+            (
+                Symbol::new(&env, "lineproof_escrow"),
+                Symbol::new(&env, "OwnershipTransferred"),
+                queue_id,
+            ),
+            (previous_admin, proposed_admin),
+        );
+    }
+
+    fn get_pending_admin(env: Env, queue_id: Symbol) -> Option<Address> {
+        let key = Self::pending_admin_key(&env, &queue_id);
+        env.storage().persistent().get(&key)
     }
 
     fn get_total_held(env: Env, queue_id: Symbol) -> i128 {
@@ -217,6 +273,23 @@ impl EscrowImpl {
 
     fn total_key(env: &Env, queue_id: &Symbol) -> (Symbol, Symbol) {
         (Symbol::new(env, "escrow_total"), queue_id.clone())
+    }
+
+    fn pending_admin_key(env: &Env, queue_id: &Symbol) -> (Symbol, Symbol) {
+        (Symbol::new(env, "pending_admin"), queue_id.clone())
+    }
+
+    fn require_queue_admin(env: &Env, admin: &Address, queue_id: &Symbol) {
+        admin.require_auth();
+        let config_key = Self::config_key(env, queue_id);
+        let config: EscrowConfig = env
+            .storage()
+            .persistent()
+            .get(&config_key)
+            .unwrap_or_else(|| panic!("escrow_not_configured"));
+        if config.admin != *admin {
+            panic!("unauthorized");
+        }
     }
 
     fn decrement_total(env: &Env, queue_id: &Symbol, amount: i128) {

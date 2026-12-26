@@ -3,6 +3,9 @@ import request from 'supertest';
 import express from 'express';
 import escrowRouter from '../routes/escrow.js';
 import { errorHandler } from '../middleware/errorHandler.js';
+import { config } from '../config.js';
+
+const TEST_API_KEY = 'test-operator-api-key';
 
 // Mock the services
 vi.mock('../services/escrowService.js', () => ({
@@ -32,6 +35,7 @@ describe('Escrow Routes - Stellar Address Validation', () => {
     app.use('/api/escrow', escrowRouter);
     app.use(errorHandler);
     vi.clearAllMocks();
+    config.operatorApiKey = TEST_API_KEY;
   });
 
   describe('POST /api/escrow/deposit', () => {
@@ -102,6 +106,7 @@ describe('Escrow Routes - Stellar Address Validation', () => {
     it('should reject escrowId with invalid embedded identity', async () => {
       const response = await request(app)
         .post('/api/escrow/release')
+        .set('X-API-Key', TEST_API_KEY)
         .send({
           escrowId: `test-queue:${INVALID_S_KEY}`,
         });
@@ -115,6 +120,7 @@ describe('Escrow Routes - Stellar Address Validation', () => {
     it('should reject escrowId without colon separator', async () => {
       const response = await request(app)
         .post('/api/escrow/release')
+        .set('X-API-Key', TEST_API_KEY)
         .send({
           escrowId: 'invalid-escrow-id',
         });
@@ -146,6 +152,7 @@ describe('Escrow Routes - Stellar Address Validation', () => {
 
       const response = await request(app)
         .post('/api/escrow/release')
+        .set('X-API-Key', TEST_API_KEY)
         .send({
           escrowId: 'test-queue:GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
           escrowId: `test-queue:${VALID_KEY}`,
@@ -159,6 +166,7 @@ describe('Escrow Routes - Stellar Address Validation', () => {
     it('should reject escrowId with invalid embedded identity', async () => {
       const response = await request(app)
         .post('/api/escrow/refund')
+        .set('X-API-Key', TEST_API_KEY)
         .send({
           escrowId: `test-queue:${INVALID_S_KEY}`,
         });
@@ -191,6 +199,7 @@ describe('Escrow Routes - Stellar Address Validation', () => {
 
       const response = await request(app)
         .post('/api/escrow/refund')
+        .set('X-API-Key', TEST_API_KEY)
         .send({
           escrowId: 'test-queue:GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
           escrowId: `test-queue:${VALID_KEY}`,
@@ -204,6 +213,7 @@ describe('Escrow Routes - Stellar Address Validation', () => {
     it('should reject escrowId with invalid embedded identity', async () => {
       const response = await request(app)
         .post('/api/escrow/expire')
+        .set('X-API-Key', TEST_API_KEY)
         .send({
           escrowId: `test-queue:${INVALID_S_KEY}`,
         });
@@ -236,6 +246,7 @@ describe('Escrow Routes - Stellar Address Validation', () => {
 
       const response = await request(app)
         .post('/api/escrow/expire')
+        .set('X-API-Key', TEST_API_KEY)
         .send({
           escrowId: 'test-queue:GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
           escrowId: `test-queue:${VALID_KEY}`,

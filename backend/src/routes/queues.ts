@@ -15,6 +15,7 @@ import { readQueueOnChain } from "../contracts/index.js";
 import { SlugSchema } from "../schemas/slug.js";
 import { NotFoundError, ValidationError } from "../errors/index.js";
 import { QueueStatus } from "../schemas/queueStatus.js";
+import { requireAuth } from "../middleware/auth.js";
 
 const router: IRouter = Router();
 
@@ -252,7 +253,7 @@ router.get(
   },
 );
 
-router.post("/", (req, res: Response, next): void => {
+router.post("/", requireAuth, (req, res: Response, next): void => {
   try {
     const parsed = CreateQueueSchema.safeParse(req.body);
     if (!parsed.success)
@@ -268,6 +269,7 @@ router.post("/", (req, res: Response, next): void => {
 
 router.post(
   "/:id/advance",
+  requireAuth,
   (req: Request<{ id: string }>, res: Response, next): void => {
     try {
       const slugResult = SlugSchema.safeParse(req.params.id);
@@ -291,6 +293,7 @@ router.post(
 
 router.post(
   "/:id/close",
+  requireAuth,
   (req: Request<{ id: string }>, res: Response, next): void => {
     try {
       const slugResult = SlugSchema.safeParse(req.params.id);
@@ -308,6 +311,7 @@ router.post(
 
 router.post(
   "/:id/open-enrollment",
+  requireAuth,
   (req: Request<{ id: string }>, res: Response, next): void => {
     try {
       const slugResult = SlugSchema.safeParse(req.params.id);
@@ -325,6 +329,7 @@ router.post(
 
 router.post(
   "/:id/close-enrollment",
+  requireAuth,
   (req: Request<{ id: string }>, res: Response, next): void => {
     try {
       const slugResult = SlugSchema.safeParse(req.params.id);

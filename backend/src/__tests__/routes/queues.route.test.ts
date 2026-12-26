@@ -3,8 +3,10 @@ import request from 'supertest';
 import { createApp } from '../../app.js';
 import * as queueService from '../../services/queueService.js';
 import { readQueueOnChain } from '../../contracts/index.js';
+import { config } from '../../config.js';
 
 const app = createApp();
+const TEST_API_KEY = 'test-operator-api-key';
 
 vi.mock('../../services/queueService.js');
 vi.mock('../../contracts/index.js');
@@ -12,6 +14,7 @@ vi.mock('../../contracts/index.js');
 describe('Queues Routes', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    config.operatorApiKey = TEST_API_KEY;
     vi.mocked(readQueueOnChain).mockResolvedValue(undefined);
   });
 
@@ -105,7 +108,7 @@ describe('Queues Routes', () => {
 
   describe('POST /api/queues', () => {
     it('returns 400 on invalid body', async () => {
-      const res = await request(app).post('/api/queues').send({ name: 'q1' });
+      const res = await request(app).post('/api/queues').set('X-API-Key', TEST_API_KEY).send({ name: 'q1' });
       expect(res.status).toBe(400);
       expect(res.body.error.issues).toBeDefined();
     });
@@ -115,7 +118,7 @@ describe('Queues Routes', () => {
         id: 'q1',
         slug: 'q1',
       } as any);
-      const res = await request(app).post('/api/queues').send({
+      const res = await request(app).post('/api/queues').set('X-API-Key', TEST_API_KEY).send({
         name: 'q1',
         slug: 'q1',
         description: 'desc',
@@ -130,13 +133,13 @@ describe('Queues Routes', () => {
   describe('POST /api/queues/:id/advance', () => {
     it('returns 404 if advance fails', async () => {
       vi.mocked(queueService.advanceQueue).mockReturnValue(undefined);
-      const res = await request(app).post('/api/queues/q1/advance').send({ batchSize: 1 });
+      const res = await request(app).post('/api/queues/q1/advance').set('X-API-Key', TEST_API_KEY).send({ batchSize: 1 });
       expect(res.status).toBe(404);
     });
 
     it('returns 200 on success', async () => {
       vi.mocked(queueService.advanceQueue).mockReturnValue({ id: 'q1' } as any);
-      const res = await request(app).post('/api/queues/q1/advance').send({ batchSize: 1 });
+      const res = await request(app).post('/api/queues/q1/advance').set('X-API-Key', TEST_API_KEY).send({ batchSize: 1 });
       expect(res.status).toBe(200);
     });
   });
@@ -144,13 +147,13 @@ describe('Queues Routes', () => {
   describe('POST /api/queues/:id/close', () => {
     it('returns 404 if close fails', async () => {
       vi.mocked(queueService.closeQueue).mockReturnValue(undefined);
-      const res = await request(app).post('/api/queues/q1/close').send();
+      const res = await request(app).post('/api/queues/q1/close').set('X-API-Key', TEST_API_KEY).send();
       expect(res.status).toBe(404);
     });
 
     it('returns 200 on success', async () => {
       vi.mocked(queueService.closeQueue).mockReturnValue({ id: 'q1' } as any);
-      const res = await request(app).post('/api/queues/q1/close').send();
+      const res = await request(app).post('/api/queues/q1/close').set('X-API-Key', TEST_API_KEY).send();
       expect(res.status).toBe(200);
     });
   });
