@@ -257,3 +257,107 @@ fn test_unbind_after_single_bind_leaves_empty_queues_vec() {
     let record = client.get_record(&user).unwrap();
     assert_eq!(record.queues.len(), 0);
 }
+
+// issue #49: two-step admin rotation (propose + accept).
+
+#[test]
+fn test_admin_transfer_propose_and_accept() {
+    let (env, _user, contract_id) = setup();
+    let client = IdentityImplClient::new(&env, &contract_id);
+    let admin = Address::generate(&env);
+    client.initialize(&admin);
+    let new_admin = Address::generate(&env);
+
+    client.propose_admin(&admin, &new_admin);
+    assert_eq!(client.get_pending_admin(), Some(new_admin.clone()));
+    assert_eq!(client.get_admin(), Some(admin));
+
+    client.accept_admin(&new_admin);
+    assert_eq!(client.get_admin(), Some(new_admin.clone()));
+    assert_eq!(client.get_pending_admin(), None);
+
+    // New admin can revoke; old admin is no longer authorized.
+    let user = Address::generate(&env);
+    client.revoke(&new_admin, &user);
+}
+
+#[test]
+#[should_panic(expected = "unauthorized")]
+fn test_old_admin_cannot_act_after_rotation() {
+    let (env, _user, contract_id) = setup();
+    let client = IdentityImplClient::new(&env, &contract_id);
+    let admin = Address::generate(&env);
+    client.initialize(&admin);
+    let new_admin = Address::generate(&env);
+    client.propose_admin(&admin, &new_admin);
+    client.accept_admin(&new_admin);
+    let user = Address::generate(&env);
+    client.revoke(&admin, &user);
+}
+
+#[test]
+#[should_panic(expected = "not_pending_admin")]
+fn test_accept_admin_wrong_caller_panics() {
+    let (env, _user, contract_id) = setup();
+    let client = IdentityImplClient::new(&env, &contract_id);
+    let admin = Address::generate(&env);
+    client.initialize(&admin);
+    let proposed = Address::generate(&env);
+    let wrong = Address::generate(&env);
+    client.propose_admin(&admin, &proposed);
+    client.accept_admin(&wrong);
+}
+
+#[test]
+#[should_panic(expected = "not_pending_admin")]
+fn test_accept_admin_without_proposal_panics() {
+    let (env, _user, contract_id) = setup();
+    let client = IdentityImplClient::new(&env, &contract_id);
+    let admin = Address::generate(&env);
+    client.initialize(&admin);
+    let not_pending = Address::generate(&env);
+    client.accept_admin(&not_pending);
+}
+
+#[test]
+#[should_panic(expected = "unauthorized")]
+fn test_propose_admin_non_admin_panics() {
+    let (env, _user, contract_id) = setup();
+    let client = IdentityImplClient::new(&env, &contract_id);
+    let admin = Address::generate(&env);
+    client.initialize(&admin);
+    let not_admin = Address::generate(&env);
+    let proposed = Address::generate(&env);
+    client.propose_admin(&not_admin, &proposed);
+}
+
+#[test]
+fn test_double_propose_overwrites_pending() {
+    let (env, _user, contract_id) = setup();
+    let client = IdentityImplClient::new(&env, &contract_id);
+    let admin = Address::generate(&env);
+    client.initialize(&admin);
+    let first = Address::generate(&env);
+    let second = Address::generate(&env);
+
+    client.propose_admin(&admin, &first);
+    client.propose_admin(&admin, &second);
+    assert_eq!(client.get_pending_admin(), Some(second.clone()));
+
+    client.accept_admin(&second);
+    assert_eq!(client.get_admin(), Some(second));
+}
+
+#[test]
+fn test_rotate_admin_to_multisig_account() {
+    let (env, _user, contract_id) = setup();
+    let client = IdentityImplClient::new(&env, &contract_id);
+    let admin = Address::generate(&env);
+    client.initialize(&admin);
+    let multisig = Address::generate(&env);
+
+    client.propose_admin(&admin, &multisig);
+    client.accept_admin(&multisig);
+    assert_eq!(client.get_admin(), Some(multisig.clone()));
+    client.set_transfer_allowed(&multisig, &true);
+}

@@ -37,6 +37,10 @@ pub struct FactoryConfig {
 
 pub trait QueueFactory {
     fn initialize(env: Env, admin: Address);
+    fn propose_admin(env: Env, current_admin: Address, proposed_admin: Address);
+    fn accept_admin(env: Env, proposed_admin: Address);
+    fn get_admin(env: Env) -> Option<Address>;
+    fn get_pending_admin(env: Env) -> Option<Address>;
     fn deploy_queue(
         env: Env,
         deployer: Address,
@@ -93,6 +97,60 @@ impl QueueFactory for QueueFactoryImpl {
             0,
             0,
         );
+    }
+
+    fn propose_admin(env: Env, current_admin: Address, proposed_admin: Address) {
+        Self::require_admin(&env, &current_admin);
+        let key = Symbol::new(&env, "pending_admin");
+        env.storage().persistent().set(&key, &proposed_admin);
+        env.storage()
+            .persistent()
+            .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
+    }
+
+    fn accept_admin(env: Env, proposed_admin: Address) {
+        proposed_admin.require_auth();
+        let pending_key = Symbol::new(&env, "pending_admin");
+        let pending: Address = env
+            .storage()
+            .persistent()
+            .get(&pending_key)
+            .unwrap_or_else(|| panic!("not_pending_admin"));
+        if pending != proposed_admin {
+            panic!("not_pending_admin");
+        }
+        let config_key = Symbol::new(&env, "config");
+        let mut config: FactoryConfig = env
+            .storage()
+            .persistent()
+            .get(&config_key)
+            .unwrap_or_else(|| panic!("not initialized"));
+        let previous_admin = config.admin;
+        config.admin = proposed_admin.clone();
+        env.storage().persistent().set(&config_key, &config);
+        env.storage()
+            .persistent()
+            .extend_ttl(&config_key, TTL_THRESHOLD, TTL_EXTEND_TO);
+        env.storage().persistent().remove(&pending_key);
+        env.events().publish(
+            (
+                Symbol::new(&env, "lineproof_factory"),
+                Symbol::new(&env, "OwnershipTransferred"),
+                Symbol::new(&env, ""),
+            ),
+            (previous_admin, proposed_admin),
+        );
+    }
+
+    fn get_admin(env: Env) -> Option<Address> {
+        let config_key = Symbol::new(&env, "config");
+        let config: Option<FactoryConfig> = env.storage().persistent().get(&config_key);
+        config.map(|c| c.admin)
+    }
+
+    fn get_pending_admin(env: Env) -> Option<Address> {
+        let key = Symbol::new(&env, "pending_admin");
+        env.storage().persistent().get(&key)
     }
 
     fn deploy_queue(

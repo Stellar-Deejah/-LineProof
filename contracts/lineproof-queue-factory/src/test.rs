@@ -267,3 +267,94 @@ fn test_queue_count_includes_deactivated() {
     assert_eq!(client.queue_count(), 1);
     assert!(!client.verify_queue(&slug));
 }
+
+// issue #49: two-step admin rotation (propose + accept).
+
+#[test]
+fn test_admin_transfer_propose_and_accept() {
+    let (env, admin, contract_id) = setup();
+    let client = init(&env, &admin, &contract_id);
+    let new_admin = Address::generate(&env);
+
+    client.propose_admin(&admin, &new_admin);
+    assert_eq!(client.get_pending_admin(), Some(new_admin.clone()));
+    assert_eq!(client.get_admin(), Some(admin.clone()));
+
+    client.accept_admin(&new_admin);
+    assert_eq!(client.get_admin(), Some(new_admin.clone()));
+    assert_eq!(client.get_pending_admin(), None);
+
+    // The new admin can use privileged entrypoints.
+    client.set_config(&new_admin, &1, &2);
+}
+
+#[test]
+#[should_panic(expected = "unauthorized")]
+fn test_old_admin_cannot_act_after_rotation() {
+    let (env, admin, contract_id) = setup();
+    let client = init(&env, &admin, &contract_id);
+    let new_admin = Address::generate(&env);
+    client.propose_admin(&admin, &new_admin);
+    client.accept_admin(&new_admin);
+    client.set_config(&admin, &1, &2);
+}
+
+#[test]
+#[should_panic(expected = "not_pending_admin")]
+fn test_accept_admin_wrong_caller_panics() {
+    let (env, admin, contract_id) = setup();
+    let client = init(&env, &admin, &contract_id);
+    let proposed = Address::generate(&env);
+    let wrong = Address::generate(&env);
+    client.propose_admin(&admin, &proposed);
+    client.accept_admin(&wrong);
+}
+
+#[test]
+#[should_panic(expected = "not_pending_admin")]
+fn test_accept_admin_without_proposal_panics() {
+    let (env, admin, contract_id) = setup();
+    let client = init(&env, &admin, &contract_id);
+    let not_pending = Address::generate(&env);
+    client.accept_admin(&not_pending);
+}
+
+#[test]
+#[should_panic(expected = "unauthorized")]
+fn test_propose_admin_non_admin_panics() {
+    let (env, admin, contract_id) = setup();
+    let client = init(&env, &admin, &contract_id);
+    let not_admin = Address::generate(&env);
+    let proposed = Address::generate(&env);
+    client.propose_admin(&not_admin, &proposed);
+}
+
+#[test]
+fn test_double_propose_overwrites_pending() {
+    let (env, admin, contract_id) = setup();
+    let client = init(&env, &admin, &contract_id);
+    let first = Address::generate(&env);
+    let second = Address::generate(&env);
+
+    client.propose_admin(&admin, &first);
+    client.propose_admin(&admin, &second);
+    assert_eq!(client.get_pending_admin(), Some(second.clone()));
+
+    client.accept_admin(&second);
+    assert_eq!(client.get_admin(), Some(second));
+}
+
+#[test]
+fn test_rotate_admin_to_multisig_account() {
+    // A Stellar multisig account is still a single Address at contract level:
+    // the contract only checks that address, while the account's signer set and
+    // thresholds enforce M-of-N approval off-contract.
+    let (env, admin, contract_id) = setup();
+    let client = init(&env, &admin, &contract_id);
+    let multisig = Address::generate(&env);
+
+    client.propose_admin(&admin, &multisig);
+    client.accept_admin(&multisig);
+    assert_eq!(client.get_admin(), Some(multisig.clone()));
+    client.set_config(&multisig, &1, &5);
+}

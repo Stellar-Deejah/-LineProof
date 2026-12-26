@@ -123,13 +123,13 @@ See [docs/contract-storage-ttl.md](docs/contract-storage-ttl.md) for detailed do
 - Contract authorization gates privileged operations.
 - Frontend and backend code are untrusted conveniences.
 - SDK methods must not imply guarantees that contracts do not enforce.
-- Admin keys are high-value assets and should move toward multisig governance before production use.
+- Admin keys are high-value assets. Every contract supports two-step admin rotation (`propose_admin` / `accept_admin`) with a `pending_admin` key and an `OwnershipTransferred` event. Rotate the admin to a Stellar multi-signature account before production use. See [docs/admin-key-management.md](docs/admin-key-management.md).
 - Personal data must remain off-chain; on-chain values should be identifiers, hashes, or commitments.
 
 ## Known Architecture Gaps
 
 - Production identity verification is not complete.
 - Event indexing and pagination need hardening for large queues.
-- Multisig or DAO-controlled upgrades are planned but not implemented.
+- Multisig or DAO-controlled upgrades are planned but not implemented. Contract admins can already be rotated to a Stellar multi-signature account (see [docs/admin-key-management.md](docs/admin-key-management.md)).
 - Verifiable randomness and weighted priority queues are roadmap items.
 - End-to-end deployment automation needs testnet and mainnet runbooks.

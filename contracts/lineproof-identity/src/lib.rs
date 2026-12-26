@@ -43,6 +43,9 @@ pub trait Identity {
     fn record_transfer_attempt(env: Env, from: Address, to: Address, queue_id: Symbol);
     fn get_record(env: Env, identity: Address) -> Option<IdentityRecord>;
     fn get_admin(env: Env) -> Option<Address>;
+    fn propose_admin(env: Env, current_admin: Address, proposed_admin: Address);
+    fn accept_admin(env: Env, proposed_admin: Address);
+    fn get_pending_admin(env: Env) -> Option<Address>;
     fn initialize(env: Env, admin: Address);
     fn set_transfer_allowed(env: Env, admin: Address, allowed: bool);
 }
@@ -192,6 +195,56 @@ impl Identity for IdentityImpl {
 
     fn get_admin(env: Env) -> Option<Address> {
         let key = Symbol::new(&env, "admin");
+        env.storage().persistent().get(&key)
+    }
+
+    fn propose_admin(env: Env, current_admin: Address, proposed_admin: Address) {
+        current_admin.require_auth();
+        let stored_admin = Self::get_admin(env.clone()).unwrap_or_else(|| panic!("not initialized"));
+        if current_admin != stored_admin {
+            panic!("unauthorized");
+        }
+        let key = Symbol::new(&env, "pending_admin");
+        env.storage().persistent().set(&key, &proposed_admin);
+        env.storage()
+            .persistent()
+            .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
+    }
+
+    fn accept_admin(env: Env, proposed_admin: Address) {
+        proposed_admin.require_auth();
+        let pending_key = Symbol::new(&env, "pending_admin");
+        let pending: Address = env
+            .storage()
+            .persistent()
+            .get(&pending_key)
+            .unwrap_or_else(|| panic!("not_pending_admin"));
+        if pending != proposed_admin {
+            panic!("not_pending_admin");
+        }
+        let admin_key = Symbol::new(&env, "admin");
+        let previous_admin: Address = env
+            .storage()
+            .persistent()
+            .get(&admin_key)
+            .unwrap_or_else(|| panic!("not initialized"));
+        env.storage().persistent().set(&admin_key, &proposed_admin);
+        env.storage()
+            .persistent()
+            .extend_ttl(&admin_key, TTL_THRESHOLD, TTL_EXTEND_TO);
+        env.storage().persistent().remove(&pending_key);
+        env.events().publish(
+            (
+                Symbol::new(&env, "lineproof_identity"),
+                Symbol::new(&env, "OwnershipTransferred"),
+                Symbol::new(&env, ""),
+            ),
+            (previous_admin, proposed_admin),
+        );
+    }
+
+    fn get_pending_admin(env: Env) -> Option<Address> {
+        let key = Symbol::new(&env, "pending_admin");
         env.storage().persistent().get(&key)
     }
 
