@@ -11,7 +11,7 @@ import { useEffect, useRef } from 'react';
 
 export default function QueuesPage() {
   const sentinelRef = useRef<HTMLDivElement | null>(null);
-  const { queues, loading, error, hasMore, fetchNextPage, loadingNextPage } = useQueues({ limit: 20 });
+  const { queues, loading, error, hasMore, fetchNextPage, loadingNextPage, isLive } = useQueues({ limit: 20 });
 
   useEffect(() => {
     const observer = new IntersectionObserver(
@@ -78,9 +78,20 @@ export default function QueuesPage() {
   return (
     <div className="space-y-6">
       <LiveRegion type="status" className="sr-only">Content loaded</LiveRegion>
-      <div>
-        <h1 className="text-2xl font-semibold text-slate-900 dark:text-slate-50">Queues</h1>
-        <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">Browse public waiting lists and verify on-chain enrollment proofs.</p>
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h1 className="text-2xl font-semibold text-slate-900 dark:text-slate-50">Queues</h1>
+          <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">Browse public waiting lists and verify on-chain enrollment proofs.</p>
+        </div>
+        {isLive && (
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 dark:bg-emerald-900/30 px-2.5 py-0.5 text-xs font-medium text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800">
+            <span
+              className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse"
+              aria-hidden="true"
+            />
+            Live
+          </span>
+        )}
       </div>
 
       {queues.length === 0 ? (

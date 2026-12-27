@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 export type QueueSummary = {
   id: string;
@@ -30,6 +30,13 @@ interface CacheEntry {
 const cache = new Map<string, CacheEntry>();
 const inFlightPromises = new Map<string, Promise<unknown>>();
 
+const QUEUE_SSE_EVENTS = [
+  "queue.snapshot",
+  "queue.status_changed",
+  "queue.advanced",
+  "queue.enrollment_changed",
+] as const;
+
 export function clearQueuesCache() {
   cache.clear();
   inFlightPromises.clear();
@@ -54,9 +61,15 @@ function fetchWithDeduplication(url: string): Promise<unknown> {
 const API_BASE =
   import.meta.env.VITE_API_BASE_URL ?? "http://localhost:4000/api";
 
-export function useQueues(options?: { status?: string; limit?: number }) {
+export function useQueues(options?: {
+  status?: string;
+  limit?: number;
+  live?: boolean;
+}) {
   const status = options?.status;
   const limit = options?.limit ?? 20;
+  const live = options?.live ?? true;
+  const cacheKey = `${status || ""}_${limit}`;
 
   const [queues, setQueues] = useState<QueueSummary[]>([]);
   const [loading, setLoading] = useState(true);
@@ -64,9 +77,12 @@ export function useQueues(options?: { status?: string; limit?: number }) {
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [total, setTotal] = useState<number>(0);
   const [loadingNextPage, setLoadingNextPage] = useState(false);
+  const [isLive, setIsLive] = useState(false);
+
+  const sourcesRef = useRef<Map<string, () => void>>(new Map());
+  const openStreamsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
-    const cacheKey = `${status || ""}_${limit}`;
     const cached = cache.get(cacheKey);
     const now = Date.now();
 
@@ -122,7 +138,119 @@ export function useQueues(options?: { status?: string; limit?: number }) {
     return () => {
       cancelled = true;
     };
-  }, [status, limit]);
+  }, [cacheKey, status, limit]);
+
+  const queueIdsKey = queues.map((q) => q.id).join("\0");
+
+  useEffect(() => {
+    const sources = sourcesRef.current;
+    const openStreams = openStreamsRef.current;
+
+    const closeAll = () => {
+      for (const cleanup of sources.values()) {
+        cleanup();
+      }
+      sources.clear();
+      openStreams.clear();
+      setIsLive(false);
+    };
+
+    if (!live || typeof EventSource === "undefined") {
+      closeAll();
+      return;
+    }
+
+    const activeIds = new Set(
+      queueIdsKey.length > 0 ? queueIdsKey.split("\0") : [],
+    );
+
+    // Tear down streams for queues no longer present in the list.
+    for (const [id, cleanup] of sources.entries()) {
+      if (!activeIds.has(id)) {
+        cleanup();
+        sources.delete(id);
+        openStreams.delete(id);
+      }
+    }
+
+    // Open SSE streams incrementally for newly loaded queues without
+    // reconnecting streams that are already active.
+    for (const id of activeIds) {
+      if (sources.has(id)) continue;
+
+      let closed = false;
+      const source = new EventSource(
+        `${API_BASE}/queues/${encodeURIComponent(id)}/events`,
+      );
+
+      const handleEvent = (event: MessageEvent) => {
+        if (closed) return;
+        try {
+          const updated = JSON.parse(event.data) as Partial<QueueSummary>;
+          if (!updated || typeof updated !== "object") return;
+          setQueues((prev) => {
+            let changed = false;
+            const next = prev.map((item) => {
+              if (item.id !== id) return item;
+              changed = true;
+              return { ...item, ...updated };
+            });
+            if (!changed) return prev;
+
+            const existingCache = cache.get(cacheKey);
+            if (existingCache) {
+              cache.set(cacheKey, {
+                ...existingCache,
+                items: next,
+                timestamp: Date.now(),
+              });
+            }
+            return next;
+          });
+        } catch {
+          // Ignore malformed SSE payloads
+        }
+      };
+
+      source.onopen = () => {
+        if (closed) return;
+        openStreams.add(id);
+        setIsLive(openStreams.size > 0);
+      };
+
+      source.onerror = () => {
+        if (closed) return;
+        openStreams.delete(id);
+        setIsLive(openStreams.size > 0);
+      };
+
+      for (const type of QUEUE_SSE_EVENTS) {
+        source.addEventListener(type, handleEvent as EventListener);
+      }
+
+      sources.set(id, () => {
+        closed = true;
+        for (const type of QUEUE_SSE_EVENTS) {
+          source.removeEventListener(type, handleEvent as EventListener);
+        }
+        source.close();
+      });
+    }
+
+    setIsLive(openStreams.size > 0);
+  }, [cacheKey, live, queueIdsKey]);
+
+  useEffect(() => {
+    const sources = sourcesRef.current;
+    const openStreams = openStreamsRef.current;
+    return () => {
+      for (const cleanup of sources.values()) {
+        cleanup();
+      }
+      sources.clear();
+      openStreams.clear();
+    };
+  }, []);
 
   const fetchNextPage = async () => {
     if (loading || loadingNextPage || !nextCursor) return;
@@ -145,7 +273,6 @@ export function useQueues(options?: { status?: string; limit?: number }) {
 
       setQueues((prev) => {
         const updated = [...prev, ...data.items];
-        const cacheKey = `${status || ""}_${limit}`;
         cache.set(cacheKey, {
           items: updated,
           nextCursor: data.nextCursor,
@@ -171,6 +298,7 @@ export function useQueues(options?: { status?: string; limit?: number }) {
     fetchNextPage,
     loadingNextPage,
     total,
+    isLive,
   };
 }
 
@@ -224,27 +352,20 @@ export function useQueue(id: string) {
       }
     };
 
-    const eventTypes = [
-      "queue.snapshot",
-      "queue.status_changed",
-      "queue.advanced",
-      "queue.enrollment_changed",
-    ];
-
     source.onopen = () => {
       if (!closed) setIsLive(true);
     };
     source.onerror = () => {
       if (!closed) setIsLive(false);
     };
-    for (const type of eventTypes) {
+    for (const type of QUEUE_SSE_EVENTS) {
       source.addEventListener(type, handleEvent as EventListener);
     }
 
     return () => {
       closed = true;
       setIsLive(false);
-      for (const type of eventTypes) {
+      for (const type of QUEUE_SSE_EVENTS) {
         source.removeEventListener(type, handleEvent as EventListener);
       }
       source.close();
