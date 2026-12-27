@@ -10,7 +10,7 @@ import {
   openEnrollment,
   closeEnrollment,
 } from "../services/queueService.js";
-import { serviceEmitter } from "../services/eventEmitter.js";
+import { serviceEmitter, type ServiceEventMeta } from "../services/eventEmitter.js";
 import { readQueueOnChain } from "../contracts/index.js";
 import { SlugSchema } from "../schemas/slug.js";
 import { NotFoundError, ValidationError } from "../errors/index.js";
@@ -186,14 +186,17 @@ router.get(
       res.setHeader("X-Accel-Buffering", "no");
       res.flushHeaders?.();
 
-      const buildSnapshot = () => {
+      const buildSnapshot = (remoteQueue?: Record<string, unknown>) => {
         const current = getQueueById(queueId);
-        if (!current) return null;
+        if (!current) {
+          return remoteQueue ?? null;
+        }
         const stats = getQueueStats(queueId);
-        return {
+        const localSnapshot = {
           ...current,
           enrolled: stats?.total ?? current.enrolled,
         };
+        return remoteQueue ? { ...localSnapshot, ...remoteQueue } : localSnapshot;
       };
 
       const sendEvent = (event: string, data: unknown) => {
@@ -203,15 +206,27 @@ router.get(
 
       sendEvent("queue.snapshot", buildSnapshot());
 
-      const onStatusChanged = (payload: { queueId?: string }) => {
+      const onStatusChanged = (
+        payload: { queueId?: string; queue?: Record<string, unknown> },
+        meta?: ServiceEventMeta,
+      ) => {
         if (payload?.queueId === queueId) {
-          sendEvent("queue.status_changed", buildSnapshot());
+          sendEvent(
+            "queue.status_changed",
+            buildSnapshot(meta?.remote ? payload.queue : undefined),
+          );
         }
       };
 
-      const onAdvanced = (payload: { queueId?: string }) => {
+      const onAdvanced = (
+        payload: { queueId?: string; queue?: Record<string, unknown> },
+        meta?: ServiceEventMeta,
+      ) => {
         if (payload?.queueId === queueId) {
-          sendEvent("queue.advanced", buildSnapshot());
+          sendEvent(
+            "queue.advanced",
+            buildSnapshot(meta?.remote ? payload.queue : undefined),
+          );
         }
       };
 

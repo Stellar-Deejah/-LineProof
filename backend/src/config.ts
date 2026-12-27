@@ -18,6 +18,8 @@ export interface BackendConfig {
   nodeEnv: string;
   port: number;
   databaseUrl?: string | undefined;
+  redisUrl?: string | undefined;
+  redisEventChannel: string;
   sorobanRpcUrl: string;
   stellarNetwork: string;
   networkPassphrase?: string | undefined;
@@ -80,6 +82,9 @@ export function loadConfig(
     nodeEnv: env.NODE_ENV ?? "development",
     port: env.PORT ? Number(env.PORT) : 4000,
     databaseUrl: env.DATABASE_URL?.trim() || undefined,
+    redisUrl: env.REDIS_URL?.trim() || undefined,
+    redisEventChannel:
+      env.REDIS_EVENTS_CHANNEL?.trim() || "lineproof:events",
     sorobanRpcUrl:
       env.SOROBAN_RPC_URL?.trim() ||
       (contractsConfigured ? "" : "https://soroban-testnet.stellar.org"),

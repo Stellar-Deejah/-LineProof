@@ -1,4 +1,4 @@
-import { serviceEmitter } from './eventEmitter.js';
+import { serviceEmitter, type ServiceEventMeta } from './eventEmitter.js';
 import { listWebhooks } from './webhookService.js';
 import crypto from 'crypto';
 
@@ -53,7 +53,11 @@ export function startWebhookDispatcher() {
   ];
 
   for (const type of eventTypes) {
-    serviceEmitter.on(type, (payload) => {
+    serviceEmitter.on(type, (payload, meta?: ServiceEventMeta) => {
+      // Remote events are replayed across pods strictly for SSE fan-out;
+      // the originating pod already dispatches webhooks for the mutation.
+      if (meta?.remote) return;
+
       const webhooks = listWebhooks();
       const matching = webhooks.filter(
         (wh) => wh.events.includes(type) || wh.events.includes('*')

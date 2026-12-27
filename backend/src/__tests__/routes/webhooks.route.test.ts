@@ -171,5 +171,28 @@ describe('Webhooks Routes & Dispatcher', () => {
       await vi.runAllTimersAsync();
       expect(mockFetch).not.toHaveBeenCalled();
     });
+
+    it('ignores remote-replayed Redis fan-out events so webhooks are not duplicated across pods', async () => {
+      await request(app)
+        .post('/api/webhooks')
+        .set('Authorization', `Bearer ${operatorSecret}`)
+        .send({
+          url: 'https://example.com/fanout',
+          secret: 'some_secret',
+          events: ['queue.advanced'],
+        });
+
+      const mockFetch = vi.mocked(fetch);
+      mockFetch.mockResolvedValue({ status: 200 } as Response);
+
+      serviceEmitter.emit(
+        'queue.advanced',
+        { queueId: 'q1', advanced: 3 },
+        { remote: true, origin: 'remote-pod-1' },
+      );
+
+      await vi.runAllTimersAsync();
+      expect(mockFetch).not.toHaveBeenCalled();
+    });
   });
 });
